@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Depthtone</title>
+<meta name="description" content="Colour your photos by depth, on your phone.">
+<meta name="theme-color" content="#d8d3cb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0d0c" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Depthtone">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a small hardware camera gadget — playful, tactile, confident.
+   IDEA: a pocket synth / transistor radio: black knobs, dot-grid speaker, one yellow key.
+   PICTURE: the photo viewfinder, pinned at the top, never scrolls away.
+   COLOUR and TYPE: warm grey body, black controls, signal yellow; charcoal body at night. Inter Tight, bold and tight.
+   LAYOUT: status strip, viewfinder, one tool deck, dark pill tab bar; side by side on wide screens. */
+:root{color-scheme:light dark;--bg:light-dark(#d8d3cb,#0d0d0c);--deck:light-dark(#ece9e4,#1b1a18);--ink:light-dark(#111,#f3f0ea);--mute:light-dark(#6f685f,#9b958b);--knob:light-dark(#121212,#34322e);--track:light-dark(#cfc9c0,#2c2b28);--acc:#ffc400;--nav:#121212;--glass:light-dark(rgba(116,108,100,.72),rgba(40,38,35,.72))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.35 "Inter Tight",system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent;letter-spacing:-.01em}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{height:100svh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"top" "vf" "side";gap:8px;padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+@media(min-width:900px){.app{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top top" "vf side";gap:12px;padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}}
+.top{grid-area:top;display:flex;justify-content:space-between;align-items:baseline;padding:2px 6px 0}
+.top h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
+.top h1 span{color:var(--mute);font-weight:600}
+.top p{margin:0;font-size:13px;color:var(--mute);text-align:right}
+.vf{grid-area:vf;position:relative;background:#050505;border-radius:30px;overflow:hidden;display:grid;place-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.vf canvas{width:100%;height:100%;object-fit:contain;display:block}
+.vf.drag{box-shadow:inset 0 0 0 3px var(--acc)}
+.vbtns{position:absolute;inset:12px 12px auto;display:flex;gap:10px;pointer-events:none}
+.vbtns .sp{flex:1}
+.vb{pointer-events:auto;width:52px;height:52px;border-radius:18px;background:var(--glass);color:#fff;display:grid;place-items:center;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.vb.acc{background:var(--acc);color:#111}
+.vb svg{width:24px;height:24px}
+.vb input{display:none}
+.tag{position:absolute;left:14px;bottom:12px;font-size:12px;color:#fff;background:var(--glass);padding:4px 9px;border-radius:99px;pointer-events:none}
+.orig{position:absolute;right:14px;bottom:12px;font-size:12px;font-weight:600;color:#111;background:var(--acc);padding:4px 10px;border-radius:99px;display:none}
+.vf.hold .orig{display:block}
+.over{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,5,5,.78);color:#fff;padding:24px}
+.over.on{display:grid}
+.spk{width:118px;height:118px;border-radius:50%;margin:0 auto 16px;background:radial-gradient(circle,var(--acc) 0 2.6px,transparent 3.2px) 0 0/12px 12px;-webkit-mask:radial-gradient(circle,#000 62%,transparent 63%);mask:radial-gradient(circle,#000 62%,transparent 63%);animation:sp 1.4s ease-in-out infinite}
+@keyframes sp{50%{opacity:.35;transform:scale(.92)}}
+.over b{display:block;font-size:18px;font-weight:700}
+.over small{display:block;color:#bdb6ab;margin-top:6px;font-size:13px}
+.meter{width:min(220px,60vw);height:6px;border-radius:6px;background:#2a2926;margin:12px auto 0;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+</style>
+<div class="app">
+<div class="top"><h1>Depth<span>tone</span></h1><p id="msg" role="status">Hold the photo to compare</p></div>
+
+<div class="vf" id="vf">
+  <canvas id="cv" width="451" height="300" aria-label="Edited photo"></canvas>
+  <div class="vbtns">
+    <label class="vb acc" aria-label="Take photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input type="file" id="fCam" accept="image/*" capture="environment"></label>
+    <label class="vb" aria-label="Upload photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 2-2 5 5"/></svg><input type="file" id="fPick" accept="image/*"></label>
+    <span class="sp"></span>
+    <button class="vb" id="save" aria-label="Save image"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+  </div>
+  <span class="tag" id="tag">Sample photo</span>
+  <span class="orig">Original</span>
+  <div class="over" id="over"><div><div class="spk"></div><b id="ovT">Loading</b><div class="meter" id="meter"><i id="meterI"></i></div><small id="ovS"></small></div></div>
+</div>
+
+<style>
+.side{grid-area:side;display:flex;flex-direction:column;gap:8px}
+.deck{background:var(--deck);border-radius:28px;padding:14px 16px 12px;height:248px;overflow:hidden}
+@media(min-width:900px){.side{justify-content:flex-end}.deck{height:auto;min-height:280px}}
+.pane{display:none;height:100%;flex-direction:column;gap:10px}
+.pane.on{display:flex}
+.ph{display:flex;align-items:center;gap:8px;min-height:36px}
+.ph h2{margin:0 auto 0 0;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.knobs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;justify-items:center}
+.knob{display:grid;justify-items:center;gap:2px;touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none;border-radius:16px;padding:2px 0}
+.ring{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(from 225deg,var(--acc) 0 calc(var(--v,0)*270deg),var(--track) 0 270deg,transparent 0);-webkit-mask:radial-gradient(circle,#000 0 25px,transparent 25.5px 28px,#000 28.5px 32px,transparent 32.5px);mask:radial-gradient(circle,#000 0 25px,transparent 25.5px 28px,#000 28.5px 32px,transparent 32.5px)}
+.knob[data-k=hue] .ring{background:conic-gradient(from 225deg,#ff3b3b,#ffc400 54deg,#3ddc6a 108deg,#2fb6ff 162deg,#7a5cff 216deg,#ff3bd1 270deg,transparent 0)}
+.dial{width:50px;height:50px;border-radius:50%;background:var(--knob);position:relative;transform:rotate(calc(var(--v,0)*270deg - 135deg))}
+.dial i{position:absolute;left:50%;top:6px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--acc)}
+.knob b{font-size:13px;font-weight:600}
+.knob output{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{min-height:40px;padding:0 14px;border-radius:99px;background:var(--track);font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.pill[aria-pressed=true]{background:var(--ink);color:var(--deck)}
+.pill.sm{min-height:36px;padding:0 12px;font-size:13px}
+.seg{display:inline-flex;background:var(--track);border-radius:99px;padding:3px}
+.seg button{min-height:34px;padding:0 13px;border-radius:99px;font-size:13px;font-weight:600;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--deck)}
+.ib{width:40px;height:40px;border-radius:50%;background:var(--track);display:grid;place-items:center}
+.ib svg{width:19px;height:19px}
+.ib:disabled{opacity:.35}
+.sw{width:40px;height:40px;border-radius:50%;overflow:hidden;position:relative;box-shadow:inset 0 0 0 2px rgba(0,0,0,.15)}
+.sw input{position:absolute;inset:-8px;width:56px;height:56px;border:0;padding:0;cursor:pointer}
+.presets{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 6px;scrollbar-width:none}
+.presets::-webkit-scrollbar{display:none}
+.presets button{flex:none;scroll-snap-align:start;width:44px;height:44px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.presets button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+.grad{position:relative;height:40px;border-radius:12px;margin:6px 12px 0;touch-action:none;cursor:copy}
+.stop{position:absolute;top:50%;width:24px;height:50px;margin:-25px 0 0 -12px;border-radius:9px;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45);touch-action:none}
+.stop.sel{border-color:var(--ink);box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.45)}
+.play{width:92px;height:92px;border-radius:50%;background:var(--knob);display:grid;place-items:center;flex:none}
+.play span{width:44px;height:44px;border-radius:50%;background:var(--acc);display:grid;place-items:center;color:#111}
+.play svg{width:20px;height:20px}
+.row{display:flex;align-items:center;gap:12px}
+.note{font-size:13px;color:var(--mute);margin:0}
+.nav{display:flex;justify-content:space-between;background:var(--nav);border-radius:99px;padding:7px}
+.nav button{width:52px;height:52px;border-radius:50%;background:#262626;color:#f3f0ea;display:grid;place-items:center}
+.nav button[aria-selected=true]{background:var(--acc);color:#111}
+.nav svg{width:23px;height:23px}
+@media(max-height:700px){.deck{height:226px;padding-top:10px}.ring{width:60px;height:60px}.dial{width:44px;height:44px}.nav button{width:46px;height:46px}}
+</style>
+<div class="side">
+<div class="deck">
+  <section class="pane on" data-p="colour" aria-label="Colour">
+    <div class="ph"><h2>Colour</h2>
+      <div class="seg" id="layer" role="group" aria-label="Layer"><button data-l="bg">Background</button><button data-l="p">People</button></div>
+    </div>
+    <div class="presets" id="presets" aria-label="Presets"></div>
+    <div class="grad" id="grad" aria-label="Gradient: far on the left, near on the right. Tap to add a stop."></div>
+    <div class="row" style="margin-top:auto">
+      <span class="sw"><input type="color" id="sCol" aria-label="Selected stop colour"></span>
+      <span class="note" id="sPos" style="margin-right:auto">Far → near</span>
+      <button class="ib" id="sDel" aria-label="Delete stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
+      <button class="ib" id="rev" aria-label="Reverse gradient"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h14l-3-3M20 15H6l3 3"/></svg></button>
+    </div>
+  </section>
+
+  <section class="pane" data-p="depth" aria-label="Depth">
+    <div class="ph"><h2>Depth</h2><button class="pill sm" id="vDep" aria-pressed="false">Show depth</button></div>
+    <div class="knobs" data-knobs="lo hi gam snap"></div>
+    <div class="row" style="margin-top:auto;justify-content:space-between">
+      <button class="pill sm" id="inv" aria-pressed="false">Flip</button>
+      <div class="seg" id="det" role="group" aria-label="Depth detail"><button data-v="364">Fast</button><button data-v="518">Balanced</button><button data-v="728">Fine</button></div>
+    </div>
+  </section>
+
+  <section class="pane" data-p="hue" aria-label="Hue cycle">
+    <div class="ph"><h2>Hue cycle</h2>
+      <div class="seg" id="mode" role="group" aria-label="Cycle mode"><button data-m="hue">Rotate</button><button data-m="flow">Flow</button></div>
+    </div>
+    <div class="row" style="flex:1;justify-content:space-around">
+      <button class="play" id="play" aria-label="Play hue cycle"><span id="playI"></span></button>
+      <div class="knobs" data-knobs="hue speed" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"></div>
+    </div>
+    <p class="note" id="modeNote">Rotate spins every colour around the colour wheel.</p>
+  </section>
+
+  <section class="pane" data-p="people" aria-label="People">
+    <div class="ph"><h2>People</h2><button class="pill sm" id="vPpl" aria-pressed="false">Show outline</button></div>
+    <p class="note" id="pInfo">Add a photo with people in it to find them.</p>
+    <div class="row" style="flex:1">
+      <div class="knobs" data-knobs="pGrow" style="grid-template-columns:1fr"></div>
+      <div class="pills" style="flex-direction:column;align-items:flex-start">
+        <button class="pill" id="pOn" aria-pressed="true">Own colours</button>
+        <button class="pill" id="pStr" aria-pressed="true">Stretch depth</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" data-p="finish" aria-label="Finish">
+    <div class="ph"><h2>Finish</h2><button class="pill sm" id="reset">Reset all</button></div>
+    <div class="knobs" data-knobs="tex mix grain"></div>
+    <p class="note" style="margin-top:auto">Runs on your device · about 39 MB of models download with your first photo, then work offline · nothing is uploaded.</p>
+  </section>
+</div>
+
+<nav class="nav" role="tablist" aria-label="Tools">
+  <button role="tab" data-t="colour" aria-label="Colour" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+  <button role="tab" data-t="depth" aria-label="Depth" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 19l6-9 4 5 3-3 5 7z"/><circle cx="17" cy="6" r="2"/></svg></button>
+  <button role="tab" data-t="hue" aria-label="Hue cycle" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></button>
+  <button role="tab" data-t="people" aria-label="People" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg></button>
+  <button role="tab" data-t="finish" aria-label="Finish" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6h14M5 12h14M5 18h14"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/></svg></button>
+</nav>
+</div>
+</div>
+
+<script type="module">
+{
+const $=id=>document.getElementById(id);
+const PRESETS=[
+ ['Deep blue',[[0,'#040814'],[.33,'#0c2a5e'],[.62,'#1f70c2'],[.85,'#8fd2f2'],[1,'#f4fcff']]],
+ ['Thermal',[[0,'#0a0420'],[.25,'#3b0f70'],[.5,'#b3245b'],[.72,'#f2701c'],[.9,'#fde84a'],[1,'#fffbe6']]],
+ ['Ice',[[0,'#123f7d'],[.45,'#3f92d8'],[.8,'#c4e9fb'],[1,'#ffffff']]],
+ ['Radio',[[0,'#1a1404'],[.45,'#8a6400'],[.8,'#ffc400'],[1,'#fff6cf']]],
+ ['Sunset',[[0,'#1b0b2e'],[.3,'#5a1a5e'],[.6,'#d1495b'],[.82,'#f5a65b'],[1,'#ffe8c2']]],
+ ['Toxic',[[0,'#02130b'],[.35,'#06402b'],[.65,'#1fa45a'],[.88,'#b6f24a'],[1,'#f4ffd6']]],
+ ['Neon',[[0,'#0b0221'],[.45,'#7a1fa2'],[.7,'#ff2e88'],[1,'#7df9ff']]],
+ ['Rose',[[0,'#160a12'],[.4,'#6b2346'],[.75,'#e47a9c'],[1,'#ffe6ee']]],
+ ['Night vision',[[0,'#000800'],[.4,'#0b3d0b'],[.8,'#39d439'],[1,'#d6ffd6']]],
+ ['Paper ink',[[0,'#f3efe6'],[.5,'#9fb0bd'],[1,'#14202e']]],
+ ['Mono',[[0,'#000000'],[1,'#ffffff']]]
+];
+const cp=i=>PRESETS[i][1].map(s=>({p:s[0],c:s[1]}));
+const DEF={preset:0,ppreset:1,lo:0.02,hi:1,gam:0.15,snap:0.6,inv:false,tex:0.12,mix:0,grain:0.015,det:518,pOn:true,pStr:true,pGrow:0,hue:0,speed:1,mode:'hue'};
+let S;try{S=Object.assign({},DEF,JSON.parse(localStorage.getItem('depthtone3')||'{}'))}catch(e){S={...DEF}}
+const fix=a=>a&&a.length>1?a.map(s=>({p:s[0]??s.p,c:s[1]??s.c})):null;
+S.stops=fix(S.stops)||cp(S.preset>=0?S.preset:0);S.pstops=fix(S.pstops)||cp(S.ppreset>=0?S.ppreset:1);
+const persist=()=>{try{localStorage.setItem('depthtone3',JSON.stringify({...S,stops:S.stops.map(s=>[s.p,s.c]),pstops:S.pstops.map(s=>[s.p,s.c])}))}catch(e){}};
+let layer='bg',view=0,holding=false,playing=false,flow=0;
+const stops=()=>layer==='bg'?S.stops:S.pstops;
+let sel=stops()[0];
+const msg=t=>{$('msg').textContent=t||''};
+
+/* ---------- WebGL ---------- */
+const cv=$('cv'),gl=cv.getContext('webgl2',{preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});
+if(!gl)msg('No WebGL2 in this browser');
+const VS=`#version 300 es
+in vec2 p;out vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0,1);}`;
+const FS=`#version 300 es
+precision highp float;in vec2 v;out vec4 o;
+uniform sampler2D uImg,uDep,uLut,uMask;uniform vec2 uDS;
+uniform float uLo,uHi,uGam,uInv,uTex,uMix,uGrain,uSnap,uView,uPOn,uPStr,uPLo,uPHi,uGrow,uHue,uFlow;
+float h(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
+float shape(float d){if(uInv>.5)d=1.-d;return pow(clamp(d,0.,1.),uGam);}
+float tri(float x){return 1.-abs(mod(x,2.)-1.);}
+vec3 hr(vec3 c,float a){const vec3 k=vec3(.57735);float ca=cos(a);return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca);}
+void main(){
+ vec3 c=texture(uImg,v).rgb;
+ float d0=texture(uDep,v).r,m0=texture(uMask,v).r,ws=0.,ds=0.,ms=0.;vec2 ts=1./uDS;
+ for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){vec2 q=v+vec2(i,j)*ts;vec3 cc=texture(uImg,q).rgb-c;float w=exp(-dot(cc,cc)*40.);ds+=texture(uDep,q).r*w;ms+=texture(uMask,q).r*w;ws+=w;}
+ float d=mix(d0,ds/ws,uSnap),m=mix(m0,ms/ws,uSnap);
+ m=smoothstep(.5-uGrow-.08,.5-uGrow+.08,m)*uPOn;
+ float dg=shape((d-uLo)/max(uHi-uLo,.001));
+ float dp=uPStr>.5?shape((d-uPLo)/max(uPHi-uPLo,.001)):dg;
+ float l=dot(c,vec3(.299,.587,.114)),n=(h(gl_FragCoord.xy)-.5)*(1./255.+uGrain);
+ float tg=tri(dg+uTex*(l-.5)+uFlow),tp=tri(dp+uTex*(l-.5)+uFlow);
+ tg=clamp(tg+n,0.,1.);tp=clamp(tp+n,0.,1.);
+ vec3 g=texture(uLut,vec2(tg*(255./256.)+.5/256.,.25)).rgb,pc=texture(uLut,vec2(tp*(255./256.)+.5/256.,.75)).rgb;
+ vec3 r=clamp(hr(mix(g,pc,m),uHue),0.,1.);
+ r=mix(r,c,uMix);
+ if(uView>2.5)r=c;else if(uView>1.5)r=mix(vec3(dg*.35),vec3(1.,.77,0.),m*.85);else if(uView>.5)r=vec3(dg);
+ o=vec4(r,1);}`;
+let prog,U={};
+if(gl){
+ const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x};
+ prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ const a=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ for(const n of['uImg','uDep','uLut','uMask','uDS','uLo','uHi','uGam','uInv','uTex','uMix','uGrain','uSnap','uView','uPOn','uPStr','uPLo','uPHi','uGrow','uHue','uFlow'])U[n]=gl.getUniformLocation(prog,n);
+ ['uImg','uDep','uLut','uMask'].forEach((k,i)=>{const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.uniform1i(U[k],i)});
+}
+let depSize=[1,1],ready=false,pRange=[0,1],people=0;
+function setImage(src,w,h){cv.width=w;cv.height=h;gl.activeTexture(gl.TEXTURE0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
+function setDepth(f,w,h){depSize=[w,h];gl.activeTexture(gl.TEXTURE1);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,w,h,0,gl.RED,gl.FLOAT,f);ready=true}
+function setMask(u8,w,h){gl.activeTexture(gl.TEXTURE3);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,w,h,0,gl.RED,gl.UNSIGNED_BYTE,u8)}
+if(gl)setMask(new Uint8Array(1),1,1);
+const lc=document.createElement('canvas');lc.width=256;lc.height=2;const lx=lc.getContext('2d',{willReadFrequently:true});
+function setLut(){[S.stops,S.pstops].forEach((st,row)=>{const g=lx.createLinearGradient(0,0,256,0);[...st].sort((a,b)=>a.p-b.p).forEach(s=>g.addColorStop(s.p,s.c));lx.fillStyle=g;lx.fillRect(0,row,256,1)});
+ if(gl){gl.activeTexture(gl.TEXTURE2);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,lc)}}
+let raf=0;
+function draw(){raf=0;if(!gl||!ready)return;gl.viewport(0,0,cv.width,cv.height);const f=(k,x)=>gl.uniform1f(U[k],x);
+ gl.uniform2f(U.uDS,depSize[0],depSize[1]);f('uLo',S.lo);f('uHi',Math.max(S.hi,S.lo+.01));f('uGam',Math.pow(2,S.gam*1.6));f('uInv',S.inv?1:0);
+ f('uTex',S.tex);f('uMix',S.mix);f('uGrain',S.grain);f('uSnap',S.snap);f('uView',holding?3:view);
+ f('uPOn',S.pOn&&people?1:0);f('uPStr',S.pStr?1:0);f('uPLo',pRange[0]);f('uPHi',pRange[1]);f('uGrow',S.pGrow);
+ f('uHue',S.hue*Math.PI/180);f('uFlow',flow);
+ gl.drawArrays(gl.TRIANGLES,0,3)}
+const redraw=()=>{if(!raf&&!playing)raf=requestAnimationFrame(draw)};
+
+/* ---------- knobs ---------- */
+const pc=v=>Math.round(v*100)+'%',sg=v=>(v>0?'+':'')+v.toFixed(2);
+const KN={lo:['Far',0,.9,pc],hi:['Near',.1,1,pc],gam:['Curve',-1,1,sg],snap:['Edges',0,1,pc],tex:['Texture',0,.8,pc],mix:['Photo',0,1,pc],grain:['Grain',0,.2,v=>Math.round(v*500)+'%'],
+ pGrow:['Outline',-.3,.3,v=>(v>0?'+':'')+Math.round(v*100)],hue:['Hue',0,360,v=>Math.round(v)+'°'],speed:['Speed',.1,3,v=>v.toFixed(1)+'×']};
+document.querySelectorAll('[data-knobs]').forEach(w=>{w.innerHTML=w.dataset.knobs.split(' ').map(k=>`<div class="knob" data-k="${k}" role="slider" tabindex="0" aria-label="${KN[k][0]}"><div class="ring"><div class="dial"><i></i></div></div><b>${KN[k][0]}</b><output></output></div>`).join('')});
+function setKnob(k){const el=document.querySelector(`.knob[data-k="${k}"]`);if(!el)return;const [,mn,mx,f]=KN[k];el.style.setProperty('--v',(S[k]-mn)/(mx-mn));el.querySelector('output').textContent=f(S[k]);el.setAttribute('aria-valuetext',f(S[k]))}
+function setVal(k,v){const [,mn,mx]=KN[k];S[k]=k==='hue'?((v%360)+360)%360:Math.min(mx,Math.max(mn,v));setKnob(k);redraw()}
+document.querySelectorAll('.knob').forEach(el=>{const k=el.dataset.k,[,mn,mx]=KN[k];let st=null;
+ el.addEventListener('pointerdown',e=>{st={x:e.clientX,y:e.clientY,v:S[k]};el.setPointerCapture(e.pointerId)});
+ el.addEventListener('pointermove',e=>{if(!st)return;setVal(k,st.v+((st.y-e.clientY)+(e.clientX-st.x))/170*(mx-mn))});
+ const end=()=>{if(st){st=null;persist()}};el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+ el.addEventListener('dblclick',()=>{setVal(k,DEF[k]);persist()});
+ el.addEventListener('keydown',e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(!d)return;e.preventDefault();setVal(k,S[k]+d*(mx-mn)/50);persist()})});
+
+/* ---------- gradient editor ---------- */
+const grad=$('grad'),pre=$('presets');
+const css=st=>'linear-gradient(90deg,'+st.map(s=>`${s.c} ${(s.p*100).toFixed(1)}%`).join(',')+')';
+const sortStops=()=>stops().sort((a,b)=>a.p-b.p);
+function renderGrad(){sortStops();const st=stops();if(!st.includes(sel))sel=st[0];grad.style.background=css(st);
+ grad.innerHTML=st.map((s,i)=>`<button class="stop${s===sel?' sel':''}" data-i="${i}" style="left:${s.p*100}%;background:${s.c}" aria-label="Colour stop ${i+1}"></button>`).join('');
+ $('sCol').value=sel.c;$('sCol').parentNode.style.background=sel.c;$('sPos').textContent=`Stop at ${Math.round(sel.p*100)}%`;$('sDel').disabled=st.length<=2;setLut();redraw()}
+const curPreset=()=>layer==='bg'?S.preset:S.ppreset;
+function setPreset(i){if(layer==='bg')S.preset=i;else S.ppreset=i}
+function markPreset(){[...pre.children].forEach((b,i)=>b.setAttribute('aria-pressed',i===curPreset()));[...$('layer').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===layer))}
+function changed(){setPreset(-1);markPreset();renderGrad();persist()}
+function lerpColor(p){const d=lx.getImageData(Math.min(255,Math.round(p*255)),layer==='bg'?0:1,1,1).data;return '#'+[d[0],d[1],d[2]].map(x=>x.toString(16).padStart(2,'0')).join('')}
+let dragS=null;
+grad.addEventListener('pointerdown',e=>{
+ const r=grad.getBoundingClientRect(),p=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),b=e.target.closest('.stop');
+ if(b){sel=stops()[+b.dataset.i];dragS=sel;b.setPointerCapture(e.pointerId);renderGrad();return}
+ const s={p,c:lerpColor(p)};stops().push(s);sel=s;changed()});
+grad.addEventListener('pointermove',e=>{if(!dragS)return;const r=grad.getBoundingClientRect();dragS.p=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+ sortStops();const st=stops();grad.style.background=css(st);
+ [...grad.children].forEach((el,k)=>{const s=st[k];el.style.left=s.p*100+'%';el.style.background=s.c;el.dataset.i=k;el.classList.toggle('sel',s===sel)});
+ $('sPos').textContent=`Stop at ${Math.round(dragS.p*100)}%`;setPreset(-1);markPreset();setLut();redraw()});
+const endDrag=()=>{if(dragS){dragS=null;renderGrad();persist()}};
+grad.addEventListener('pointerup',endDrag);grad.addEventListener('pointercancel',endDrag);
+$('sCol').addEventListener('input',e=>{sel.c=e.target.value;changed()});
+$('sDel').addEventListener('click',()=>{const st=stops();if(st.length<=2)return;st.splice(st.indexOf(sel),1);sel=st[0];changed()});
+$('rev').addEventListener('click',()=>{stops().forEach(s=>s.p=1-s.p);changed()});
+pre.innerHTML=PRESETS.map((p,i)=>`<button data-i="${i}" aria-pressed="false" aria-label="${p[0]}" title="${p[0]}" style="background:linear-gradient(135deg,${p[1].map(s=>s[1]+' '+s[0]*100+'%').join(',')})"></button>`).join('');
+pre.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;setPreset(i);
+ if(layer==='bg')S.stops=cp(i);else S.pstops=cp(i);sel=stops()[0];markPreset();renderGrad();persist();msg(PRESETS[i][0])});
+function setLayer(l){layer=l;sel=stops()[0];markPreset();renderGrad()}
+$('layer').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setLayer(b.dataset.l)});
+
+/* ---------- toggles, tabs, views ---------- */
+const togs=['inv','pOn','pStr'];
+function syncControls(){Object.keys(KN).forEach(setKnob);togs.forEach(k=>$(k).setAttribute('aria-pressed',S[k]));
+ [...$('det').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.det));
+ [...$('mode').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===S.mode));
+ $('modeNote').textContent=S.mode==='hue'?'Rotate spins every colour around the colour wheel.':'Flow runs the gradient through the scene, far to near and back.'}
+togs.forEach(k=>$(k).addEventListener('click',()=>{S[k]=!S[k];$(k).setAttribute('aria-pressed',S[k]);redraw();persist()}));
+$('det').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.det=+b.dataset.v;syncControls();persist();if(photo)analyse(false)});
+$('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.mode=b.dataset.m;if(S.mode==='hue')flow=0;syncControls();persist();redraw()});
+$('reset').addEventListener('click',()=>{const d=S.det;S={...DEF,det:d,stops:cp(DEF.preset),pstops:cp(DEF.ppreset)};flow=0;syncControls();setLayer(layer);persist();msg('Reset')});
+function setView(v){view=view===v?0:v;$('vDep').setAttribute('aria-pressed',view===1);$('vPpl').setAttribute('aria-pressed',view===2);redraw()}
+$('vDep').addEventListener('click',()=>setView(1));$('vPpl').addEventListener('click',()=>setView(2));
+const tabs=[...document.querySelectorAll('.nav button')];
+tabs.forEach(t=>t.addEventListener('click',()=>{tabs.forEach(x=>x.setAttribute('aria-selected',x===t));
+ document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===t.dataset.t));
+ if(t.dataset.t!=='depth'&&view===1)setView(1);if(t.dataset.t!=='people'&&view===2)setView(2)}));
+const vf=$('vf');let hT=0;
+vf.addEventListener('pointerdown',e=>{if(e.target.closest('.vb'))return;hT=setTimeout(()=>{holding=true;vf.classList.add('hold');if(playing)draw();else redraw()},120)});
+const unhold=()=>{clearTimeout(hT);if(holding){holding=false;vf.classList.remove('hold');redraw()}};
+['pointerup','pointercancel','pointerleave'].forEach(n=>vf.addEventListener(n,unhold));
+vf.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* ---------- hue cycle ---------- */
+const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg>',PAUSE='<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+$('playI').innerHTML=PLAY;let last=0;
+function loop(t){if(!playing)return;const dt=last?Math.min(.1,(t-last)/1000):0;last=t;
+ if(S.mode==='hue'){S.hue=(S.hue+dt*S.speed*45)%360;setKnob('hue')}else flow+=dt*S.speed*.25;
+ draw();requestAnimationFrame(loop)}
+$('play').addEventListener('click',()=>{playing=!playing;$('playI').innerHTML=playing?PAUSE:PLAY;$('play').setAttribute('aria-label',playing?'Pause hue cycle':'Play hue cycle');
+ if(playing){last=0;requestAnimationFrame(loop)}else{persist();redraw()}});
+
+/* ---------- overlay ---------- */
+const ov=(on,t,s,pct)=>{$('over').classList.toggle('on',on);if(!on)return;$('ovT').textContent=t;$('ovS').textContent=s||'';
+ $('meter').style.display=pct==null?'none':'block';if(pct!=null)$('meterI').style.width=pct+'%'};
+
+/* ---------- models ---------- */
+const FILES={depth:[['model/depth.onnx',27084785]],people:[['model/people.onnx',11941857]]};
+const ALL=27084785+11941857;let got=0,waiting=false,ortM=null,ortP=null;
+const dlProg=()=>{if(waiting&&got<ALL)ov(true,'Downloading models',`${(got/ALL*39).toFixed(1)} of 39 MB · first time only`,got/ALL*100)};
+function getOrt(){return ortP||(ortP=import('./ort/ort.bundle.js').then(m=>{ortM=m;m.env.wasm.numThreads=1;m.env.wasm.proxy=false;
+ m.env.wasm.wasmPaths={wasm:new URL('ort/ort-wasm-simd-threaded.wasm',document.baseURI).href};return m}))}
+async function fetchBin(list){const bins=[];
+ for(const [url,len] of list){const r=await fetch(url);if(!r.ok)throw new Error(url+' '+r.status);const rd=r.body.getReader(),ch=[];let mine=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);const add=Math.min(value.length,Math.max(0,len-mine));mine+=value.length;got+=add;dlProg()}
+  got+=Math.max(0,len-mine);bins.push(new Uint8Array(await new Blob(ch).arrayBuffer()))}
+ return bins.length===1?bins[0]:new Uint8Array(await new Blob(bins).arrayBuffer())}
+const sessions={};
+function getModel(k){if(sessions[k])return sessions[k];
+ const p=(async()=>{const m=await getOrt();const buf=await fetchBin(FILES[k]);return m.InferenceSession.create(buf,{executionProviders:['wasm'],graphOptimizationLevel:'all'})})();
+ sessions[k]=p;p.catch(()=>{delete sessions[k]});return p}
+
+/* ---------- photo in ---------- */
+let photo=null,small=null,seg=null;
+const MAXS=Math.min(2048,gl?gl.getParameter(gl.MAX_TEXTURE_SIZE):2048);
+async function loadFile(file){
+ if(!file||!gl)return;getModel('depth').catch(()=>{});getModel('people').catch(()=>{});
+ let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(e){try{bmp=await createImageBitmap(file)}catch(e2){msg('Could not read that image');return}}
+ const s=Math.min(1,MAXS/Math.max(bmp.width,bmp.height));
+ const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+ photo=c;seg=null;people=0;$('tag').style.display='none';setImage(c,c.width,c.height);setMask(new Uint8Array(1),1,1);
+ await analyse(true)}
+const tick=()=>new Promise(r=>setTimeout(r,40));
+
+async function runDepth(){
+ const sess=await getModel('depth');ov(true,'Reading depth','A few seconds on a phone');await tick();
+ const W=photo.width,H=photo.height,k=S.det/Math.max(W,H);
+ const iw=Math.max(14,Math.round(W*k/14)*14),ih=Math.max(14,Math.round(H*k/14)*14);
+ const c=document.createElement('canvas');c.width=iw;c.height=ih;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(photo,0,0,iw,ih);
+ const px=x.getImageData(0,0,iw,ih).data,n=iw*ih,f=new Float32Array(3*n);
+ for(let i=0;i<n;i++){f[i]=(px[i*4]/255-.485)/.229;f[n+i]=(px[i*4+1]/255-.456)/.224;f[2*n+i]=(px[i*4+2]/255-.406)/.225}
+ const out=await sess.run({image:new ortM.Tensor('float32',f,[1,3,ih,iw])});
+ const o=out[sess.outputNames[0]],d=o.data,[oh,ow]=o.dims.slice(-2);
+ let mn=Infinity,mx=-Infinity;for(const v of d){if(v<mn)mn=v;if(v>mx)mx=v}
+ const nd=new Float32Array(d.length),sc=1/Math.max(mx-mn,1e-6);for(let i=0;i<d.length;i++)nd[i]=(d[i]-mn)*sc;
+ if(ow!==iw||oh!==ih){x.canvas.width=ow;x.canvas.height=oh;x.drawImage(photo,0,0,ow,oh)}
+ small={d:nd,w:ow,h:oh,px:x.getImageData(0,0,ow,oh).data};setDepth(nd,ow,oh)}
+
+async function runPeople(){
+ const sess=await getModel('people');ov(true,'Looking for people','');await tick();
+ const W=photo.width,H=photo.height,s=640/Math.max(W,H),dw=Math.round(W*s),dh=Math.round(H*s);
+ const c=document.createElement('canvas');c.width=c.height=640;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='rgb(114,114,114)';x.fillRect(0,0,640,640);x.drawImage(photo,0,0,dw,dh);
+ const px=x.getImageData(0,0,640,640).data,n=640*640,f=new Float32Array(3*n);
+ for(let i=0;i<n;i++){f[i]=px[i*4]/255;f[n+i]=px[i*4+1]/255;f[2*n+i]=px[i*4+2]/255}
+ const out=await sess.run({images:new ortM.Tensor('float32',f,[1,3,640,640])});
+ const det=out.output0.data,pr=out.output1.data,P=160*160,m=new Float32Array(P);let cnt=0;
+ for(let r=0;r<1000;r++){const b=r*38;if(det[b+4]<0.35||det[b+5]!==0)continue;cnt++;
+  const x1=Math.max(0,Math.floor(det[b]/4)),y1=Math.max(0,Math.floor(det[b+1]/4)),x2=Math.min(160,Math.ceil(det[b+2]/4)),y2=Math.min(160,Math.ceil(det[b+3]/4));
+  for(let yy=y1;yy<y2;yy++)for(let xx=x1;xx<x2;xx++){const i=yy*160+xx;let v=0;for(let k=0;k<32;k++)v+=det[b+6+k]*pr[k*P+i];const p=1/(1+Math.exp(-v));if(p>m[i])m[i]=p}}
+ seg={m,cnt,vw:dw/4,vh:dh/4}}
+
+function refineMask(){
+ if(!seg||!small||!seg.cnt){people=0;setMask(new Uint8Array(1),1,1);return}
+ const {w,h,d,px}=small,{m,vw,vh}=seg,raw=new Float32Array(w*h);
+ for(let y=0;y<h;y++){const fy=Math.min(159,(y+.5)/h*vh-.5),y0=Math.max(0,Math.floor(fy)),y1=Math.min(159,y0+1),ty=Math.max(0,fy-y0);
+  for(let x=0;x<w;x++){const fx=Math.min(159,(x+.5)/w*vw-.5),x0=Math.max(0,Math.floor(fx)),x1=Math.min(159,x0+1),tx=Math.max(0,fx-x0);
+   raw[y*w+x]=(m[y0*160+x0]*(1-tx)+m[y0*160+x1]*tx)*(1-ty)+(m[y1*160+x0]*(1-tx)+m[y1*160+x1]*tx)*ty}}
+ const R=Math.max(2,Math.round(w/160*1.6)),st=Math.max(1,Math.round(R/3)),out=new Uint8Array(w*h),vals=[];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,r0=raw[i];
+  if(r0<0.03||r0>0.97){out[i]=r0*255;if(r0>.5)vals.push(d[i]);continue}
+  let ws=0,ms=0;const dc=d[i],cr=px[i*4],cg=px[i*4+1],cb=px[i*4+2];
+  for(let j=-R;j<=R;j+=st){const yy=y+j;if(yy<0||yy>=h)continue;for(let k=-R;k<=R;k+=st){const xx=x+k;if(xx<0||xx>=w)continue;const q=yy*w+xx;
+   const dd=(d[q]-dc)*25,dr=(px[q*4]-cr)/40,dg=(px[q*4+1]-cg)/40,db=(px[q*4+2]-cb)/40,wt=Math.exp(-(dd*dd+dr*dr+dg*dg+db*db));ws+=wt;ms+=raw[q]*wt}}
+  const v=ms/ws;out[i]=Math.round(Math.min(1,Math.max(0,(v-.5)*1.6+.5))*255);if(v>.5)vals.push(dc)}
+ vals.sort((a,b)=>a-b);
+ pRange=vals.length>20?[vals[Math.floor(vals.length*.02)],vals[Math.floor(vals.length*.98)]]:[0,1];
+ if(pRange[1]-pRange[0]<.02)pRange=[pRange[0]-.01,pRange[1]+.01];
+ people=seg.cnt;setMask(out,w,h)}
+
+async function analyse(fresh){
+ waiting=true;ov(true,'Getting models ready','');dlProg();const t0=performance.now();let pErr='';
+ try{
+  await runDepth();
+  if(fresh){try{await runPeople()}catch(e){console.error(e);pErr=' · people finder failed';seg=null}}
+  refineMask();redraw();
+  $('pInfo').textContent=people?`${people} ${people>1?'people':'person'} found. Colour them in Colour → People.`:'No people found in this photo.';
+  msg(`${((performance.now()-t0)/1000).toFixed(1)} s${people?` · ${people} ${people>1?'people':'person'}`:''}${pErr}`);
+ }catch(e){console.error(e);msg('Depth model could not run: '+(e.message||e))}
+ finally{waiting=false;ov(false)}}
+
+for(const id of['fCam','fPick'])$(id).addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value=''});
+vf.addEventListener('dragover',e=>{e.preventDefault();vf.classList.add('drag')});
+vf.addEventListener('dragleave',()=>vf.classList.remove('drag'));
+vf.addEventListener('drop',e=>{e.preventDefault();vf.classList.remove('drag');loadFile(e.dataTransfer.files[0])});
+
+/* ---------- save ---------- */
+$('save').addEventListener('click',()=>{
+ if(!ready)return;draw();
+ cv.toBlob(async b=>{
+  if(!b){msg('Could not export the image');return}
+  const name=`depthtone-${S.preset>=0?PRESETS[S.preset][0].toLowerCase().replace(/\s+/g,'-'):'custom'}.jpg`;
+  const file=new File([b],name,{type:'image/jpeg'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia('(pointer:coarse)').matches){
+   try{await navigator.share({files:[file]});msg('Shared');return}catch(e){if(e&&e.name==='AbortError'){msg('Save cancelled');return}}}
+  if(!matchMedia('(pointer:coarse)').matches){const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);msg('Saved');return}
+  showSheet(b)},'image/jpeg',.92)});
+function showSheet(b){const u=URL.createObjectURL(b);const d=document.createElement('div');d.className='sheet';
+ d.innerHTML='<div><img alt="Your edited photo"><p>Press and hold the image (or right-click) to save it.</p><button class="pill">Close</button></div>';
+ d.querySelector('img').src=u;d.querySelector('button').onclick=()=>{URL.revokeObjectURL(u);d.remove()};document.body.appendChild(d)}
+
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* ---------- start with the sample ---------- */
+syncControls();setLayer('bg');
+if(gl){const im=new Image(),dm=new Image();let n=0;
+ const go=()=>{if(++n<2)return;setImage(im,im.naturalWidth,im.naturalHeight);
+  const c=document.createElement('canvas');c.width=dm.naturalWidth;c.height=dm.naturalHeight;const x=c.getContext('2d');x.drawImage(dm,0,0);
+  const p=x.getImageData(0,0,c.width,c.height).data,f=new Float32Array(c.width*c.height);for(let i=0;i<f.length;i++)f[i]=p[i*4]/255;
+  setDepth(f,c.width,c.height);draw()};
+ im.onload=dm.onload=go;im.onerror=dm.onerror=()=>msg('Add a photo to start');
+ im.src='sample.jpg';dm.src='sample-depth.png'}
+}
+</script>
+<style>
+.sheet{position:fixed;inset:0;background:rgba(5,5,5,.9);display:grid;place-items:center;padding:20px;z-index:9;color:#fff}
+.sheet>div{max-width:min(92vw,900px);text-align:center}
+.sheet img{max-width:100%;max-height:72svh;border-radius:16px;display:block;margin:0 auto 12px}
+.sheet p{color:#bdb6ab;font-size:14px;margin:0 0 12px}
+.sheet .pill{background:var(--acc);color:#111}
+</style>
+</body>
+</html>
+
