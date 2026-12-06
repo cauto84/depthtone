@@ -41,8 +41,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .top h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em}
 .top h1 span{color:var(--mute);font-weight:600}
 .top p{margin:0;font-size:13px;color:var(--mute);text-align:right}
-.vf{grid-area:vf;position:relative;background:#050505;border-radius:30px;overflow:hidden;display:grid;place-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
-.vf canvas{width:100%;height:100%;object-fit:contain;display:block}
+.vf{grid-area:vf;position:relative;background:#050505;border-radius:30px;overflow:hidden;display:grid;place-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.vf canvas{position:absolute;left:50%;top:50%;display:block;transform:translate(-50%,-50%);transform-origin:50% 50%;will-change:transform}
+.vf canvas.anim{transition:transform .22s ease}
+.zb{position:absolute;right:12px;bottom:10px;min-height:36px;padding:0 12px;border-radius:99px;background:var(--glass);color:#fff;font-size:13px;font-weight:600;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.zb[hidden]{display:none}
 .vf.drag{box-shadow:inset 0 0 0 3px var(--acc)}
 .vbtns{position:absolute;inset:12px 12px auto;display:flex;gap:10px;pointer-events:none}
 .vbtns .sp{flex:1}
@@ -51,7 +54,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
 .vb svg{width:24px;height:24px}
 .vb input{display:none}
 .tag{position:absolute;left:14px;bottom:12px;font-size:12px;color:#fff;background:var(--glass);padding:4px 9px;border-radius:99px;pointer-events:none}
-.orig{position:absolute;right:14px;bottom:12px;font-size:12px;font-weight:600;color:#111;background:var(--acc);padding:4px 10px;border-radius:99px;display:none}
+.orig{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;font-size:12px;font-weight:600;color:#111;background:var(--acc);padding:4px 10px;border-radius:99px;display:none}
 .vf.hold .orig{display:block}
 .over{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,5,5,.78);color:#fff;padding:24px}
 .over.on{display:grid}
@@ -75,6 +78,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
   </div>
   <span class="tag" id="tag">Sample photo</span>
   <span class="orig">Original</span>
+  <button class="zb" id="zoom" hidden aria-label="Fit photo">Fit</button>
   <div class="over" id="over"><div><div class="spk"></div><b id="ovT">Loading</b><div class="meter" id="meter"><i id="meterI"></i></div><small id="ovS"></small></div></div>
 </div>
 
@@ -257,7 +261,7 @@ if(gl){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.uniform1i(U[k],i)});
 }
 let depSize=[1,1],ready=false,pRange=[0,1],people=0;
-function setImage(src,w,h){cv.width=w;cv.height=h;gl.activeTexture(gl.TEXTURE0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
+function setImage(src,w,h){cv.width=w;cv.height=h;if(typeof fitBox==='function'){fitV();fitBox()}gl.activeTexture(gl.TEXTURE0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src)}
 function setDepth(f,w,h){depSize=[w,h];gl.activeTexture(gl.TEXTURE1);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.R16F,w,h,0,gl.RED,gl.FLOAT,f);ready=true}
 function setMask(u8,w,h){gl.activeTexture(gl.TEXTURE3);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,w,h,0,gl.RED,gl.UNSIGNED_BYTE,u8)}
 if(gl)setMask(new Uint8Array(1),1,1);
@@ -336,9 +340,41 @@ tabs.forEach(t=>t.addEventListener('click',()=>{tabs.forEach(x=>x.setAttribute('
  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===t.dataset.t));
  if(t.dataset.t!=='depth'&&view===1)setView(1);if(t.dataset.t!=='people'&&view===2)setView(2)}));
 const vf=$('vf');let hT=0;
-vf.addEventListener('pointerdown',e=>{if(e.target.closest('.vb'))return;hT=setTimeout(()=>{holding=true;vf.classList.add('hold');if(playing)draw();else redraw()},120)});
+/* fit, zoom and move: the canvas is sized to fit the viewfinder, then scaled and moved with a CSS transform */
+const VZ={z:1,x:0,y:0},pts=new Map();let base=1,down=null,pinch=null,lastTap=null;
+function fitBox(){const r=vf.getBoundingClientRect();if(!r.width||!r.height)return;base=Math.min(r.width/cv.width,r.height/cv.height);
+ cv.style.width=cv.width*base+'px';cv.style.height=cv.height*base+'px';clampV();applyV()}
+function clampV(){const r=vf.getBoundingClientRect(),mx=Math.max(0,(cv.width*base*VZ.z-r.width)/2),my=Math.max(0,(cv.height*base*VZ.z-r.height)/2);
+ VZ.x=Math.min(mx,Math.max(-mx,VZ.x));VZ.y=Math.min(my,Math.max(-my,VZ.y))}
+function applyV(){cv.style.transform=`translate(-50%,-50%) translate(${VZ.x}px,${VZ.y}px) scale(${VZ.z})`;
+ const zb=$('zoom');zb.hidden=VZ.z<1.01;zb.textContent=VZ.z.toFixed(1)+'× · Fit'}
+function zoomAt(z,cx,cy){const r=vf.getBoundingClientRect(),px=cx-r.left-r.width/2,py=cy-r.top-r.height/2;
+ z=Math.min(8,Math.max(1,z));const k=z/VZ.z;VZ.x=px-(px-VZ.x)*k;VZ.y=py-(py-VZ.y)*k;VZ.z=z;clampV();applyV()}
+function fitV(){VZ.z=1;VZ.x=VZ.y=0;applyV()}
+function animV(f){cv.classList.add('anim');f();setTimeout(()=>cv.classList.remove('anim'),240)}
+const vfRO=new ResizeObserver(fitBox);vfRO.observe(vf);
+$('zoom').addEventListener('click',()=>animV(fitV));
+const startHold=()=>{holding=true;vf.classList.add('hold');if(playing)draw();else redraw()};
 const unhold=()=>{clearTimeout(hT);if(holding){holding=false;vf.classList.remove('hold');redraw()}};
-['pointerup','pointercancel','pointerleave'].forEach(n=>vf.addEventListener(n,unhold));
+const mid=()=>{const a=[...pts.values()];return{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1}};
+vf.addEventListener('pointerdown',e=>{if(e.target.closest('.vb,.zb'))return;
+ try{vf.setPointerCapture(e.pointerId)}catch(_){}pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pts.size===1){down={x:e.clientX,y:e.clientY,vx:VZ.x,vy:VZ.y,t:performance.now(),moved:false};hT=setTimeout(startHold,VZ.z>1.01?260:120)}
+ else if(pts.size===2){clearTimeout(hT);unhold();const m=mid();pinch={z:VZ.z,d:m.d,x:m.x,y:m.y};if(down)down.moved=true}});
+vf.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch&&pts.size>=2){const m=mid();zoomAt(pinch.z*m.d/pinch.d,m.x,m.y);VZ.x+=m.x-pinch.x;VZ.y+=m.y-pinch.y;pinch.x=m.x;pinch.y=m.y;pinch.z=VZ.z;pinch.d=m.d;clampV();applyV();return}
+ if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;
+ if(!down.moved&&Math.hypot(dx,dy)>6){down.moved=true;if(!holding)clearTimeout(hT)}
+ if(down.moved&&VZ.z>1.01){VZ.x=down.vx+dx;VZ.y=down.vy+dy;clampV();applyV()}});
+const pend=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
+ if(pts.size===1){pinch=null;const p=[...pts.values()][0];down={x:p.x,y:p.y,vx:VZ.x,vy:VZ.y,t:0,moved:true};return}
+ if(pts.size)return;unhold();pinch=null;
+ if(down&&!down.moved&&e.type==='pointerup'&&performance.now()-down.t<260){const now=performance.now();
+  if(lastTap&&now-lastTap.t<320&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<30){lastTap=null;const x=e.clientX,y=e.clientY;animV(()=>VZ.z>1.01?fitV():zoomAt(2.5,x,y))}
+  else lastTap={t:now,x:e.clientX,y:e.clientY}}
+ down=null};
+['pointerup','pointercancel'].forEach(n=>vf.addEventListener(n,pend));
+vf.addEventListener('wheel',e=>{e.preventDefault();zoomAt(VZ.z*Math.exp(-e.deltaY*(e.ctrlKey?.01:.002)),e.clientX,e.clientY)},{passive:false});
 vf.addEventListener('contextmenu',e=>e.preventDefault());
 
 /* ---------- hue cycle ---------- */
