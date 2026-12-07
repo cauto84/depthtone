@@ -8,6 +8,7 @@ Colour your photos by depth, on your phone. Take or pick a photo; depth is estim
 
 - `index.html`: the whole app (HTML, CSS, JS module)
 - `sw.js`, `manifest.webmanifest`, `icons/`: home-screen app and offline cache
+- `lib/`: gifenc 1.0.3 (MIT) for GIF, mp4-muxer 5.2.2 (MIT) for MP4
 - `ort/`: onnxruntime-web 1.31.1 (WASM)
 - `model/depth.onnx`: Depth Anything V2 Small, int8 dynamic quantised (Apache-2.0)
 - `model/people.onnx`: YOLO11n-seg exported to ONNX with NMS (AGPL-3.0, Ultralytics)

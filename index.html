@@ -161,7 +161,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
       <button class="play" id="play" aria-label="Play hue cycle"><span id="playI"></span></button>
       <div class="knobs" data-knobs="hue speed" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"></div>
     </div>
-    <div class="row"><p class="note" id="modeNote" style="flex:1">Rotate spins every colour around the colour wheel.</p><button class="pill sm" id="gif" aria-label="Save a looping GIF of the hue cycle">Save GIF</button></div>
+    <div class="row"><p class="note" id="modeNote" style="flex:1">Rotate spins every colour around the wheel. Save it as a loop:</p><button class="pill sm" id="gif" aria-label="Save a looping GIF of the hue cycle">GIF</button><button class="pill sm" id="mp4" aria-label="Save an MP4 video of the hue cycle">MP4</button></div>
   </section>
 
   <section class="pane" data-p="people" aria-label="People">
@@ -328,7 +328,7 @@ const togs=['inv','pOn','pStr'];
 function syncControls(){Object.keys(KN).forEach(setKnob);togs.forEach(k=>$(k).setAttribute('aria-pressed',S[k]));
  [...$('det').children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===S.det));
  [...$('mode').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===S.mode));
- $('modeNote').textContent=S.mode==='hue'?'Rotate spins every colour around the colour wheel.':'Flow runs the gradient through the scene, far to near and back.'}
+ $('modeNote').textContent=S.mode==='hue'?'Rotate spins every colour around the wheel. Save it as a loop:':'Flow runs the colours through the depth. Save it as a loop:'}
 togs.forEach(k=>$(k).addEventListener('click',()=>{S[k]=!S[k];$(k).setAttribute('aria-pressed',S[k]);redraw();persist()}));
 $('det').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.det=+b.dataset.v;syncControls();persist();if(photo)analyse(false)});
 $('mode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.mode=b.dataset.m;if(S.mode==='hue')flow=0;syncControls();persist();redraw()});
@@ -494,36 +494,63 @@ $('save').addEventListener('click',()=>{
   if(!b){msg('Could not export the image');return}
   if(!await deliver(b,fname('jpg'),'image/jpeg'))showSheet(b)},'image/jpeg',.92)});
 function showSheet(b,opt){const u=URL.createObjectURL(b);const d=document.createElement('div');d.className='sheet';
- d.innerHTML=`<div><img alt="Your edited photo"><p>${opt?opt.note:'Press and hold the image (or right-click) to save it.'}</p><div class="btns">${opt?'<button class="pill" data-a="save">'+opt.label+'</button>':''}<button class="pill${opt?' ghost':''}" data-a="close">Close</button></div></div>`;
- d.querySelector('img').src=u;
+ const vid=b.type.startsWith('video/');
+ d.innerHTML=`<div>${vid?'<video autoplay loop muted playsinline aria-label="Your video"></video>':'<img alt="Your edited photo">'}<p>${opt?opt.note:'Press and hold the image (or right-click) to save it.'}</p><div class="btns">${opt?'<button class="pill" data-a="save">'+opt.label+'</button>':''}<button class="pill${opt?' ghost':''}" data-a="close">Close</button></div></div>`;
+ d.querySelector(vid?'video':'img').src=u;
  const close=()=>{URL.revokeObjectURL(u);d.remove()};
  d.querySelector('[data-a=close]').onclick=close;
- if(opt)d.querySelector('[data-a=save]').onclick=async()=>{if(await deliver(b,opt.name,opt.type))close();else d.querySelector('p').textContent='Press and hold the GIF to save it.'};
+ if(opt)d.querySelector('[data-a=save]').onclick=async()=>{if(await deliver(b,opt.name,opt.type))close();else d.querySelector('p').textContent=vid?'Saving isn\'t available here. Try Safari or Chrome.':'Press and hold the GIF to save it.'};
  document.body.appendChild(d)}
 
-/* ---------- GIF export: one seamless loop of the current cycle mode ---------- */
-let gifBusy=false;
-$('gif').addEventListener('click',async()=>{
- if(!ready||gifBusy)return;gifBusy=true;
+/* ---------- loop export: GIF (gifenc) or MP4 (WebCodecs H.264 + mp4-muxer), one seamless cycle of the current mode ---------- */
+let exBusy=false;
+const canMp4=typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined';
+if(!canMp4)$('mp4').hidden=true;
+async function pickAvc(w,h){
+ for(const [codec,max] of [['avc1.640028',1920],['avc1.4d0028',1920],['avc1.42001f',1280]]){
+  const k=Math.min(1,max/Math.max(w,h)),W=Math.max(2,Math.floor(w*k/2)*2),H=Math.max(2,Math.floor(h*k/2)*2);
+  const cfg={codec,width:W,height:H,bitrate:Math.round(W*H*30*0.15),framerate:30,avc:{format:'avc'}};
+  try{if((await VideoEncoder.isConfigSupported(cfg)).supported)return cfg}catch(e){}}
+ return null}
+async function exportLoop(kind){
+ if(!ready||exBusy)return;exBusy=true;
  if(playing)$('play').click();
- unhold();const h0=S.hue,f0=flow;
+ unhold();const h0=S.hue,f0=flow,label=kind==='gif'?'GIF':'video';
+ const setT=t=>{if(S.mode==='hue')S.hue=(h0+360*t)%360;else flow=f0+2*t};
+ const dur=8/S.speed;
  try{
-  ov(true,'Making GIF','Getting ready',0);
-  const {GIFEncoder,quantize,applyPalette}=await import('./lib/gifenc.js');
-  const dur=8/S.speed,N=Math.max(24,Math.min(96,Math.round(dur*12))),delay=Math.max(20,Math.round(dur*100/N)*10);
-  const sc=Math.min(1,480/Math.max(cv.width,cv.height)),w=Math.round(cv.width*sc),h=Math.round(cv.height*sc);
-  const oc=document.createElement('canvas');oc.width=w;oc.height=h;const ox=oc.getContext('2d',{willReadFrequently:true});ox.imageSmoothingQuality='high';
-  const enc=GIFEncoder();
-  for(let i=0;i<N;i++){const t=i/N;
-   if(S.mode==='hue')S.hue=(h0+360*t)%360;else flow=f0+2*t;
-   draw();ox.drawImage(cv,0,0,w,h);const px=ox.getImageData(0,0,w,h).data;
-   const pal=quantize(px,256),idx=applyPalette(px,pal);enc.writeFrame(idx,w,h,{palette:pal,delay});
-   if(i%2===0){ov(true,'Making GIF',`Frame ${i+1} of ${N}`,(i+1)/N*100);await new Promise(r=>setTimeout(r,0))}}
-  enc.finish();const b=new Blob([enc.bytes()],{type:'image/gif'});
-  ov(false);msg(`GIF ready · ${(b.size/1048576).toFixed(1)} MB`);
-  showSheet(b,{name:fname('gif'),type:'image/gif',label:coarse()?'Share / Save':'Download',note:`${S.mode==='hue'?'Hue cycle':'Flow'} · ${N} frames · ${(N*delay/1000).toFixed(1)} s loop`});
- }catch(e){console.error(e);ov(false);msg('Could not make the GIF')}
- finally{S.hue=h0;flow=f0;setKnob('hue');draw();gifBusy=false}});
+  ov(true,`Making ${label}`,'Getting ready',0);
+  let blob,info;
+  if(kind==='gif'){
+   const {GIFEncoder,quantize,applyPalette}=await import('./lib/gifenc.js');
+   const N=Math.max(24,Math.min(96,Math.round(dur*12))),delay=Math.max(20,Math.round(dur*100/N)*10);
+   const sc=Math.min(1,480/Math.max(cv.width,cv.height)),w=Math.round(cv.width*sc),h=Math.round(cv.height*sc);
+   const oc=document.createElement('canvas');oc.width=w;oc.height=h;const ox=oc.getContext('2d',{willReadFrequently:true});ox.imageSmoothingQuality='high';
+   const enc=GIFEncoder();
+   for(let i=0;i<N;i++){setT(i/N);draw();ox.drawImage(cv,0,0,w,h);const px=ox.getImageData(0,0,w,h).data;
+    const pal=quantize(px,256),idx=applyPalette(px,pal);enc.writeFrame(idx,w,h,{palette:pal,delay});
+    if(i%2===0){ov(true,'Making GIF',`Frame ${i+1} of ${N}`,(i+1)/N*100);await new Promise(r=>setTimeout(r,0))}}
+   enc.finish();blob=new Blob([enc.bytes()],{type:'image/gif'});info=`${N} frames · ${(N*delay/1000).toFixed(1)} s loop`;
+  }else{
+   const {Muxer,ArrayBufferTarget}=await import('./lib/mp4-muxer.js');
+   const cfg=await pickAvc(cv.width,cv.height);if(!cfg)throw new Error('No H.264 encoder');
+   const fps=30,per=Math.max(1,Math.round(dur*fps)),loops=Math.max(1,Math.ceil(6/dur)),N=Math.min(fps*30,per*loops);
+   const muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
+   let err=null;const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e}});enc.configure(cfg);
+   const oc=document.createElement('canvas');oc.width=cfg.width;oc.height=cfg.height;const ox=oc.getContext('2d');ox.imageSmoothingQuality='high';
+   for(let i=0;i<N;i++){if(err)throw err;setT((i%per)/per);draw();ox.drawImage(cv,0,0,cfg.width,cfg.height);
+    const fr=new VideoFrame(oc,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(fr,{keyFrame:i%60===0});fr.close();
+    while(enc.encodeQueueSize>6)await new Promise(r=>setTimeout(r,5));
+    if(i%4===0){ov(true,'Making video',`Frame ${i+1} of ${N}`,(i+1)/N*100);await new Promise(r=>setTimeout(r,0))}}
+   await enc.flush();enc.close();if(err)throw err;muxer.finalize();
+   blob=new Blob([muxer.target.buffer],{type:'video/mp4'});info=`${cfg.width}×${cfg.height} · ${(N/fps).toFixed(1)} s`;
+  }
+  ov(false);msg(`${label==='GIF'?'GIF':'Video'} ready · ${(blob.size/1048576).toFixed(1)} MB`);
+  showSheet(blob,{name:fname(kind),type:blob.type,label:coarse()?'Share / Save':'Download',note:`${S.mode==='hue'?'Hue cycle':'Flow'} · ${info}`});
+ }catch(e){console.error(e);ov(false);msg(`Could not make the ${label}`)}
+ finally{S.hue=h0;flow=f0;setKnob('hue');draw();exBusy=false}}
+$('gif').addEventListener('click',()=>exportLoop('gif'));
+$('mp4').addEventListener('click',()=>exportLoop('mp4'));
 
 /* ---------- start with the sample ---------- */
 syncControls();setLayer('bg');
@@ -539,7 +566,7 @@ if(gl){const im=new Image(),dm=new Image();let n=0;
 <style>
 .sheet{position:fixed;inset:0;background:rgba(5,5,5,.9);display:grid;place-items:center;padding:20px;z-index:9;color:#fff}
 .sheet>div{max-width:min(92vw,900px);text-align:center}
-.sheet img{max-width:100%;max-height:72svh;border-radius:16px;display:block;margin:0 auto 12px}
+.sheet video,.sheet img{max-width:100%;max-height:72svh;border-radius:16px;display:block;margin:0 auto 12px}
 .sheet p{color:#bdb6ab;font-size:14px;margin:0 0 12px}
 .sheet .pill{background:var(--acc);color:#111}
 .sheet .pill.ghost{background:#2a2926;color:#f3f0ea}
