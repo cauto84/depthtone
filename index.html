@@ -179,7 +179,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;paddin
   <section class="pane" data-p="finish" aria-label="Finish">
     <div class="ph"><h2>Finish</h2><button class="pill sm" id="reset">Reset all</button></div>
     <div class="knobs" data-knobs="tex mix grain"></div>
-    <p class="note" style="margin-top:auto">Runs on your device · about 39 MB of models download with your first photo, then work offline · nothing is uploaded.</p>
+    <p class="note" style="margin-top:auto">Version 5 · runs on your device · about 39 MB of models download with your first photo, then work offline · nothing is uploaded.</p>
   </section>
 </div>
 
@@ -505,7 +505,6 @@ function showSheet(b,opt){const u=URL.createObjectURL(b);const d=document.create
 /* ---------- loop export: GIF (gifenc) or MP4 (WebCodecs H.264 + mp4-muxer), one seamless cycle of the current mode ---------- */
 let exBusy=false;
 const canMp4=typeof VideoEncoder!=='undefined'&&typeof VideoFrame!=='undefined';
-if(!canMp4)$('mp4').hidden=true;
 async function pickAvc(w,h){
  for(const [codec,max] of [['avc1.640028',1920],['avc1.4d0028',1920],['avc1.42001f',1280]]){
   const k=Math.min(1,max/Math.max(w,h)),W=Math.max(2,Math.floor(w*k/2)*2),H=Math.max(2,Math.floor(h*k/2)*2);
@@ -532,9 +531,11 @@ async function exportLoop(kind){
     if(i%2===0){ov(true,'Making GIF',`Frame ${i+1} of ${N}`,(i+1)/N*100);await new Promise(r=>setTimeout(r,0))}}
    enc.finish();blob=new Blob([enc.bytes()],{type:'image/gif'});info=`${N} frames · ${(N*delay/1000).toFixed(1)} s loop`;
   }else{
-   const {Muxer,ArrayBufferTarget}=await import('./lib/mp4-muxer.js');
-   const cfg=await pickAvc(cv.width,cv.height);if(!cfg)throw new Error('No H.264 encoder');
    const fps=30,per=Math.max(1,Math.round(dur*fps)),loops=Math.max(1,Math.ceil(6/dur)),N=Math.min(fps*30,per*loops);
+   const cfg=canMp4?await pickAvc(cv.width,cv.height):null;
+   if(!cfg){blob=await recordLoop(N,per,fps,setT);info=`${(N/fps).toFixed(1)} s · recorded`;kind=blob.type.includes('webm')?'webm':'mp4'}
+   else{
+   const {Muxer,ArrayBufferTarget}=await import('./lib/mp4-muxer.js');
    const muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:'avc',width:cfg.width,height:cfg.height,frameRate:fps},fastStart:'in-memory'});
    let err=null;const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>{err=e}});enc.configure(cfg);
    const oc=document.createElement('canvas');oc.width=cfg.width;oc.height=cfg.height;const ox=oc.getContext('2d');ox.imageSmoothingQuality='high';
@@ -544,11 +545,26 @@ async function exportLoop(kind){
     if(i%4===0){ov(true,'Making video',`Frame ${i+1} of ${N}`,(i+1)/N*100);await new Promise(r=>setTimeout(r,0))}}
    await enc.flush();enc.close();if(err)throw err;muxer.finalize();
    blob=new Blob([muxer.target.buffer],{type:'video/mp4'});info=`${cfg.width}×${cfg.height} · ${(N/fps).toFixed(1)} s`;
-  }
+  }}
   ov(false);msg(`${label==='GIF'?'GIF':'Video'} ready · ${(blob.size/1048576).toFixed(1)} MB`);
   showSheet(blob,{name:fname(kind),type:blob.type,label:coarse()?'Share / Save':'Download',note:`${S.mode==='hue'?'Hue cycle':'Flow'} · ${info}`});
  }catch(e){console.error(e);ov(false);msg(`Could not make the ${label}`)}
  finally{S.hue=h0;flow=f0;setKnob('hue');draw();exBusy=false}}
+/* fallback when WebCodecs can't encode H.264: record the canvas in real time */
+async function recordLoop(N,per,fps,setT){
+ if(typeof MediaRecorder==='undefined')throw new Error('No video recorder in this browser');
+ const type=['video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ if(!type)throw new Error('No supported video format');
+ const k=Math.min(1,1280/Math.max(cv.width,cv.height)),W=Math.floor(cv.width*k/2)*2,H=Math.floor(cv.height*k/2)*2;
+ const oc=document.createElement('canvas');oc.width=W;oc.height=H;const ox=oc.getContext('2d');
+ const draw1=i=>{setT((i%per)/per);draw();ox.drawImage(cv,0,0,W,H)};draw1(0);
+ const rec=new MediaRecorder(oc.captureStream(fps),{mimeType:type,videoBitsPerSecond:Math.round(W*H*fps*0.2)}),parts=[];
+ rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+ const stopped=new Promise(r=>rec.onstop=r);rec.start(250);
+ const t0=performance.now();
+ await new Promise(res=>{const f=()=>{const i=Math.floor((performance.now()-t0)/1000*fps);if(i>=N){res();return}
+  draw1(i);ov(true,'Recording video',`${Math.ceil((N-i)/fps)} s left`,i/N*100);requestAnimationFrame(f)};requestAnimationFrame(f)});
+ rec.stop();await stopped;return new Blob(parts,{type:type.split(';')[0]})}
 $('gif').addEventListener('click',()=>exportLoop('gif'));
 $('mp4').addEventListener('click',()=>exportLoop('mp4'));
 
